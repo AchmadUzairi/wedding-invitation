@@ -3,16 +3,17 @@ document.documentElement.classList.add("js");
 // ===== PENGATURAN: ganti sesuai data acara =====
 var WHATSAPP = "62XXXXXXXXXX";               // cadangan RSVP: nomor WhatsApp, format 62812xxxx (tanpa + atau 0)
 var URL_DATA = "https://script.google.com/macros/s/AKfycbx9KdqB6bbSdvF9pjtfkteGZf979yQmJk9JgIY3tldGGOqi-12IbZzTHnSwtH1B2PED/exec";                            // tempel URL Web App Google Apps Script (lihat apps-script/Code.gs)
-var WAKTU_HITUNG = "2027-01-10T00:00:00+07:00";  // ganti ke jam akad kalau sudah ada
+var WAKTU_HITUNG = "2027-01-10T07:00:00+07:00";  // mulai akad nikah (WIB)
 var JEDA_MUSIK = 2000;                        // milidetik: jeda sebelum musik kembali setelah lantunan selesai
 var KECEPATAN_GULIR = 22;                     // piksel per detik: kecepatan ucapan bergulir otomatis
 var JEDA_UJUNG = 2500;                        // milidetik: berhenti sejenak di ujung atas dan bawah daftar
 var ACARA = {
   judul: "Pernikahan Uzairi & Samantha",
-  tanggal: "20270110",                        // YYYYMMDD
-  tanggalSelesai: "20270111",                 // hari berikutnya (acara sehari penuh)
-  tempat: "Masjid Agung Gresik, Gresik, Jawa Timur",
-  catatan: "Akad nikah Achmad Uzairi Rachman dan Shalia Samantha Inaray."
+  catatan: "Akad nikah pukul 07.00 WIB dan resepsi pukul 09.00 sampai 12.00 WIB. Achmad Uzairi Rachman dan Shalia Samantha Inaray.",
+  daftar: [                                   // tiap acara menjadi satu entri di kalender; tulis waktu dengan zona WIB (+07:00)
+    { nama: "Akad Nikah Uzairi & Samantha", mulai: "2027-01-10T07:00:00+07:00", selesai: "2027-01-10T09:00:00+07:00", tempat: "Masjid Agung Gresik, Gresik, Jawa Timur" },
+    { nama: "Resepsi Pernikahan Uzairi & Samantha", mulai: "2027-01-10T09:00:00+07:00", selesai: "2027-01-10T12:00:00+07:00", tempat: "Masjid Agung Gresik, Gresik, Jawa Timur" }
+  ]
 };
 
 // 1. Nama tamu dari tautan, misalnya ...index.html#Budi-Santoso
@@ -47,21 +48,34 @@ function hitung() {
 hitung();
 setInterval(hitung, 1000);
 
-// 4. Tambahkan ke kalender (.ics dan Google Calendar)
+// 4. Tambahkan ke kalender (.ics berisi semua acara, dan tautan Google Calendar)
+function waktuUtc(iso) { return new Date(iso).toISOString().replace(/[-:]/g, "").replace(/\.\d+/, ""); }   // 2027-01-10T07:00+07:00 -> 20270110T000000Z
+function teksIcs(t) { return String(t).replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n"); }
+function lipat(b) {                                                    // baris .ics panjang dilipat agar dikenali semua aplikasi kalender
+  var hasil = [];
+  while (b.length > 73) { hasil.push(b.slice(0, 73)); b = " " + b.slice(73); }
+  hasil.push(b);
+  return hasil.join("\r\n");
+}
+var awalAcara = ACARA.daftar[0], akhirAcara = ACARA.daftar[ACARA.daftar.length - 1];
 document.getElementById("tautan-google").href =
   "https://calendar.google.com/calendar/render?action=TEMPLATE&text=" + encodeURIComponent(ACARA.judul) +
-  "&dates=" + ACARA.tanggal + "/" + ACARA.tanggalSelesai +
-  "&location=" + encodeURIComponent(ACARA.tempat) + "&details=" + encodeURIComponent(ACARA.catatan);
+  "&dates=" + waktuUtc(awalAcara.mulai) + "/" + waktuUtc(akhirAcara.selesai) +
+  "&location=" + encodeURIComponent(awalAcara.tempat) + "&details=" + encodeURIComponent(ACARA.catatan);
 
 document.getElementById("tombol-kalender").addEventListener("click", function () {
-  var cap = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
-  var ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Undangan Pernikahan//ID", "BEGIN:VEVENT",
-    "UID:" + ACARA.tanggal + "-undangan@pernikahan", "DTSTAMP:" + cap,
-    "DTSTART;VALUE=DATE:" + ACARA.tanggal, "DTEND;VALUE=DATE:" + ACARA.tanggalSelesai,
-    "SUMMARY:" + ACARA.judul, "LOCATION:" + ACARA.tempat, "DESCRIPTION:" + ACARA.catatan,
-    "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+  var cap = waktuUtc(new Date().toISOString());
+  var baris = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Undangan Pernikahan//ID", "CALSCALE:GREGORIAN"];
+  ACARA.daftar.forEach(function (a, i) {
+    baris.push("BEGIN:VEVENT", "UID:" + waktuUtc(a.mulai) + "-" + i + "@undangan-pernikahan", "DTSTAMP:" + cap,
+      "DTSTART:" + waktuUtc(a.mulai), "DTEND:" + waktuUtc(a.selesai),
+      "SUMMARY:" + teksIcs(a.nama), "LOCATION:" + teksIcs(a.tempat), "DESCRIPTION:" + teksIcs(ACARA.catatan),
+      "BEGIN:VALARM", "TRIGGER:-PT2H", "ACTION:DISPLAY", "DESCRIPTION:" + teksIcs(a.nama), "END:VALARM",   // pengingat 2 jam sebelumnya
+      "END:VEVENT");
+  });
+  baris.push("END:VCALENDAR");
   var tautan = document.createElement("a");
-  tautan.href = URL.createObjectURL(new Blob([ics], { type: "text/calendar;charset=utf-8" }));
+  tautan.href = URL.createObjectURL(new Blob([baris.map(lipat).join("\r\n")], { type: "text/calendar;charset=utf-8" }));
   tautan.download = "undangan-pernikahan.ics";
   document.body.appendChild(tautan);
   tautan.click();
